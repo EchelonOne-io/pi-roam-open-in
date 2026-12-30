@@ -26,7 +26,6 @@ import {
 	useHeld,
 	useMessages,
 	usePopup,
-	ValueRow,
 	plugin as webPlugin,
 } from "@earendil-works/pi-roam/v1/web";
 import { MeModalRoute } from "@earendil-works/pi-roam/v1/web/chrome";
@@ -34,8 +33,8 @@ import { CodingRailActions, type RailRow } from "@earendil-works/pi-roam/v1/web/
 import { useModalRouteHref } from "@earendil-works/pi-roam/v1/web/kit";
 import {
 	PreferenceChoice,
-	type PreferenceControlProps,
-	preferenceView,
+	type PreferenceSectionProps,
+	preferenceSection,
 	usePreference,
 } from "@earendil-works/pi-roam/v1/web/preferences";
 import { ConversationPicker, useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
@@ -53,6 +52,7 @@ import {
 	DefaultEditor,
 	type EditorDetection,
 	type EditorId,
+	HiddenEditors,
 	OpenInLauncher,
 	type OpenResult,
 	type PathCheck,
@@ -62,11 +62,14 @@ import styles from "./open-in.module.css";
 import { openInPlugin } from "./plugin.ts";
 import {
 	BUILTIN_EDITOR_IDS,
+	type BuiltinEditorId,
 	customAppDisplayName,
 	customAppLabel,
 	type EditorTarget,
 	isBuiltinEditorId,
+	pickFallbackDefault,
 	resolveEditorTarget,
+	visibleBuiltins,
 } from "./targets.ts";
 
 const openInWeb = webPlugin("brandon.open-in");
@@ -121,12 +124,14 @@ type HeldLauncherPlain = {
 let activeLauncher: HeldLauncherPlain | undefined;
 let activeEditor = "devin";
 let activeCustomApps: readonly CustomApp[] = [];
+let activeHiddenEditors: readonly EditorId[] = [];
 
 /** Keeps OpenInLauncher and preferences held for the page's life so rail actions use them immediately. */
 function OpenInPageHold() {
 	const hold = useHeld(OpenInLauncher, LAUNCHER_PARAMS, LAUNCHER_READ);
 	const [editor] = usePreference(DefaultEditor);
 	const [customApps] = usePreference(CustomApps);
+	const [hiddenEditors] = usePreference(HiddenEditors);
 	const plain = hold.kind === "ready" ? (hold.held.plain as unknown as HeldLauncherPlain) : undefined;
 
 	useEffect(() => {
@@ -143,6 +148,10 @@ function OpenInPageHold() {
 	useEffect(() => {
 		activeCustomApps = customApps;
 	}, [customApps]);
+
+	useEffect(() => {
+		activeHiddenEditors = hiddenEditors;
+	}, [hiddenEditors]);
 
 	return null;
 }
@@ -410,7 +419,7 @@ export default defineFacet((_host, self) => {
 			run: async (row, ctx) => {
 				if (row.kind !== "workspace") return;
 				if (!activeLauncher) throw new Error("Open In launcher is still connecting.");
-				const target = resolveEditorTarget(activeEditor, activeCustomApps);
+				const target = resolveEditorTarget(activeEditor, activeCustomApps, activeHiddenEditors);
 				await activeLauncher.openWorkspace(
 					{
 						workspace: row.workspace,
@@ -424,32 +433,43 @@ export default defineFacet((_host, self) => {
 		},
 	]);
 
-	preferenceView(self, {
-		preference: DefaultEditor,
-		title: messages.message("prefDefaultEditor"),
-		group: messages.message("prefGroup"),
-		description: messages.message("prefDefaultEditorDesc"),
-		component: DefaultEditorPicker,
-	});
-	preferenceView(self, {
-		preference: CustomApps,
-		title: messages.message("prefCustomApps"),
-		group: messages.message("prefGroup"),
-		description: messages.message("prefCustomAppsDesc"),
-		component: CustomAppsEditor,
+	preferenceSection(self, {
+		name: "open-in",
+		title: messages.message("title"),
+		icon: OpenInNewIcon,
+		component: OpenInSettingsSection,
 	});
 
 	self.contribute(Translations, messages.translations);
 });
 
 // ---------------------------------------------------------------------------
-// Preferences components
+// Open In settings page (Your preferences → Open In)
 // ---------------------------------------------------------------------------
 
-function DefaultEditorPicker({ label, description }: PreferenceControlProps) {
+function OpenInSettingsSection(_props: PreferenceSectionProps) {
 	const { t } = useMessages(messages);
-	const [value, setValue] = usePreference(DefaultEditor);
-	const [customApps] = usePreference(CustomApps);
+	const [defaultEditor, setDefaultEditor] = usePreference(DefaultEditor);
+	const [customApps, setCustomApps] = usePreference(CustomApps);
+	const [hiddenEditors, setHiddenEditors] = usePreference(HiddenEditors);
+	const hold = useHeld(OpenInLauncher, LAUNCHER_PARAMS, LAUNCHER_READ);
+	const held = hold.kind === "ready" ? hold.held : undefined;
+	const status = hold.kind === "ready" ? hold.held.data.status : undefined;
+	const action = useAction(held);
+
+	const [name, setName] = useState("");
+	const [path, setPath] = useState("");
+
+	const visible = visibleBuiltins(hiddenEditors);
+	const hiddenList = BUILTIN_EDITOR_IDS.filter((id) => hiddenEditors.includes(id));
+	const customPaths = customApps.map((app) => app.path);
+	const checks = usePathChecks(held?.plain, customPaths);
+	const icons = useAppIcons(held?.plain, BUILTIN_EDITOR_IDS, customPaths);
+
+	const installedBuiltin = (id: BuiltinEditorId) => Boolean(detectionFor(status?.editors, id)?.installed);
+	const defaultTarget = resolveEditorTarget(defaultEditor, customApps, hiddenEditors);
+	const effectiveDefault =
+		defaultTarget.editor === "custom" ? (defaultTarget.customExecutable ?? "") : defaultTarget.editor;
 
 	const options: { value: string; label: string }[] = [];
 	const seen = new Set<string>();
@@ -458,45 +478,58 @@ function DefaultEditorPicker({ label, description }: PreferenceControlProps) {
 		seen.add(optionValue);
 		options.push({ value: optionValue, label: optionLabel });
 	};
-	for (const id of BUILTIN_EDITOR_IDS) {
+	for (const id of visible) {
 		addOption(id, t(EDITOR_LABEL_KEYS[id]));
 	}
 	for (const app of customApps) {
 		addOption(app.path, customAppDisplayName(app));
 	}
-	const current = value.trim();
-	if (current.length > 0 && !isBuiltinEditorId(current) && current !== "custom" && !seen.has(current)) {
-		addOption(current, customAppLabel(current));
+	if (
+		effectiveDefault.length > 0 &&
+		!isBuiltinEditorId(effectiveDefault) &&
+		effectiveDefault !== "custom" &&
+		!seen.has(effectiveDefault)
+	) {
+		addOption(effectiveDefault, customAppLabel(effectiveDefault));
 	}
 
-	return (
-		<PreferenceChoice<string>
-			description={description}
-			label={label}
-			onPick={(next, ctx) => setValue(next, ctx)}
-			options={options}
-			value={value}
-		/>
-	);
-}
+	const hideBuiltin = (id: BuiltinEditorId) => {
+		void action.run(async (ctx) => {
+			if (hiddenEditors.includes(id)) return;
+			const before = resolveEditorTarget(defaultEditor, customApps, hiddenEditors);
+			const nextHidden = [...hiddenEditors, id];
+			await setHiddenEditors(nextHidden, ctx);
+			if (before.editor === id && !before.customExecutable) {
+				await setDefaultEditor(pickFallbackDefault(nextHidden, customApps, installedBuiltin), ctx);
+			}
+		});
+	};
 
-function CustomAppsEditor({ label, description }: PreferenceControlProps) {
-	const { t } = useMessages(messages);
-	const [saved, setSaved] = usePreference(CustomApps);
-	const hold = useHeld(OpenInLauncher, LAUNCHER_PARAMS, LAUNCHER_READ);
-	const held = hold.kind === "ready" ? hold.held : undefined;
-	const action = useAction(held);
-	const [name, setName] = useState("");
-	const [path, setPath] = useState("");
-	const checks = usePathChecks(
-		held?.plain,
-		saved.map((app) => app.path),
-	);
-	const icons = useAppIcons(
-		held?.plain,
-		[],
-		saved.map((app) => app.path),
-	);
+	const restoreBuiltin = (id: BuiltinEditorId) => {
+		void action.run(async (ctx) => {
+			await setHiddenEditors(
+				hiddenEditors.filter((entry) => entry !== id),
+				ctx,
+			);
+		});
+	};
+
+	const restoreAll = () => {
+		void action.run(async (ctx) => {
+			await setHiddenEditors([], ctx);
+		});
+	};
+
+	const removeCustom = (targetPath: string) => {
+		void action.run(async (ctx) => {
+			const before = resolveEditorTarget(defaultEditor, customApps, hiddenEditors);
+			const nextApps = customApps.filter((app) => app.path !== targetPath);
+			await setCustomApps(nextApps, ctx);
+			if (before.editor === "custom" && before.customExecutable === targetPath) {
+				await setDefaultEditor(pickFallbackDefault(hiddenEditors, nextApps, installedBuiltin), ctx);
+			}
+		});
+	};
 
 	const addApp = () => {
 		const trimmedName = name.trim();
@@ -510,100 +543,172 @@ function CustomAppsEditor({ label, description }: PreferenceControlProps) {
 			if (check.kind === "missing") {
 				throw new Error(t("pathNotFound", trimmedPath));
 			}
-			if (saved.some((app) => app.path.trim() === trimmedPath)) {
+			const matchedHidden = hiddenList.find((id) => {
+				const detection = detectionFor(status?.editors, id);
+				return detection?.appPath?.trim() === trimmedPath || detection?.cliPath?.trim() === trimmedPath;
+			});
+			if (matchedHidden) {
+				await setHiddenEditors(
+					hiddenEditors.filter((entry) => entry !== matchedHidden),
+					ctx,
+				);
+				setName("");
+				setPath("");
+				return;
+			}
+			if (customApps.some((app) => app.path.trim() === trimmedPath)) {
 				throw new Error(t("pathAlreadyAdded"));
 			}
-			await setSaved([...saved, { name: trimmedName, path: trimmedPath }], ctx);
+			await setCustomApps([...customApps, { name: trimmedName, path: trimmedPath }], ctx);
 			setName("");
 			setPath("");
 		});
 	};
 
-	const removeApp = (targetPath: string) => {
-		void action.run(async (ctx) => {
-			await setSaved(
-				saved.filter((app) => app.path !== targetPath),
-				ctx,
-			);
-		});
-	};
-
-	const badgeFor = (appPath: string): { className: string; text: string } => {
-		const check = checks[appPath];
-		if (!check) return { className: styles.badgeMissing, text: t("checking") };
-		if (check.kind === "missing") return { className: styles.badgeMissing, text: t("notFound") };
-		return { className: styles.badgeInstalled, text: t("installed") };
-	};
-
 	return (
-		<>
-			<ValueRow
-				control={
-					<div className={styles.customAppsControl}>
-						{saved.length === 0 ? (
-							<Text>{t("customAppsEmpty")}</Text>
-						) : (
-							<div className={styles.customAppList}>
-								{saved.map((app) => {
-									const badge = badgeFor(app.path);
-									return (
-										<div className={styles.customAppRow} key={app.path}>
-											<span className={styles.customAppMeta}>
-												<span className={styles.customAppName}>
-													<AppIcon src={icons[`path:${app.path}`]} />
-													<Strong>{customAppDisplayName(app)}</Strong>
-												</span>
-												<span className={styles.editorPath}>{app.path}</span>
-											</span>
-											<span className={styles.customAppActions}>
-												<span className={`${styles.badge} ${badge.className}`}>{badge.text}</span>
-												<Button
-													density="compact"
-													disabled={!held}
-													hierarchy="tertiary"
-													onClick={() => removeApp(app.path)}
-													pending={action.pending}
-												>
-													{t("remove")}
-												</Button>
-											</span>
-										</div>
-									);
-								})}
+		<div className={styles.settingsRoot}>
+			<div className={styles.settingsGroup}>
+				<PreferenceChoice<string>
+					description={t("prefDefaultEditorDesc")}
+					label={t("prefDefaultEditor")}
+					onPick={(next, ctx) => setDefaultEditor(next, ctx)}
+					options={options}
+					value={effectiveDefault}
+				/>
+			</div>
+
+			<div className={styles.settingsGroup}>
+				<Heading level={3}>{t("appsHeading")}</Heading>
+				<Text>{t("appsDesc")}</Text>
+				{visible.length === 0 && customApps.length === 0 ? <Text>{t("noApps")}</Text> : null}
+				<div className={styles.editorList}>
+					{visible.map((id) => {
+						const detection = detectionFor(status?.editors, id);
+						const installed = Boolean(detection?.installed);
+						const appPath = detection?.appPath ?? detection?.cliPath ?? "";
+						const isDefault = defaultTarget.editor === id && !defaultTarget.customExecutable;
+						return (
+							<div className={styles.editorRow} key={id}>
+								<span className={styles.settingsAppMeta}>
+									<AppIcon src={icons[`editor:${id}`]} />
+									<Strong>{t(EDITOR_LABEL_KEYS[id])}</Strong>
+									{isDefault ? <span className={styles.menuBadge}>{t("defaultBadge")}</span> : null}
+								</span>
+								<span className={styles.editorMeta}>
+									<span
+										className={`${styles.badge} ${installed ? styles.badgeInstalled : styles.badgeMissing}`}
+									>
+										{installed ? t("installed") : t("notDetected")}
+									</span>
+									{appPath ? <span className={styles.editorPath}>{appPath}</span> : null}
+									<Button
+										density="compact"
+										disabled={!held}
+										hierarchy="tertiary"
+										onClick={() => hideBuiltin(id)}
+										pending={action.pending}
+									>
+										{t("remove")}
+									</Button>
+								</span>
 							</div>
-						)}
-						<div className={styles.customAppAddRow}>
-							<div className={styles.customAppNameInput}>
-								<Input
-									onChange={(e) => setName(e.target.value)}
-									placeholder={t("customAppNamePlaceholder")}
-									value={name}
-								/>
+						);
+					})}
+					{customApps.map((app) => {
+						const check = checks[app.path];
+						const missing = check?.kind === "missing";
+						const isDefault = defaultTarget.editor === "custom" && defaultTarget.customExecutable === app.path;
+						return (
+							<div className={styles.editorRow} key={app.path}>
+								<span className={styles.settingsAppMeta}>
+									<AppIcon src={icons[`path:${app.path}`]} />
+									<Strong>{customAppDisplayName(app)}</Strong>
+									{isDefault ? <span className={styles.menuBadge}>{t("defaultBadge")}</span> : null}
+								</span>
+								<span className={styles.editorMeta}>
+									<span className={`${styles.badge} ${missing ? styles.badgeMissing : styles.badgeInstalled}`}>
+										{check === undefined ? t("checking") : missing ? t("notFound") : t("installed")}
+									</span>
+									<span className={styles.editorPath}>{app.path}</span>
+									<Button
+										density="compact"
+										disabled={!held}
+										hierarchy="tertiary"
+										onClick={() => removeCustom(app.path)}
+										pending={action.pending}
+									>
+										{t("remove")}
+									</Button>
+								</span>
 							</div>
-							<div className={styles.customPathInput}>
-								<Input
-									onChange={(e) => setPath(e.target.value)}
-									placeholder={t("prefCustomPathPlaceholder")}
-									value={path}
-								/>
-							</div>
-							<Button
-								density="compact"
-								disabled={!held}
-								hierarchy="secondary"
-								onClick={addApp}
-								pending={action.pending}
-							>
-								{t("add")}
-							</Button>
-						</div>
+						);
+					})}
+				</div>
+				<div className={styles.customAppAddRow}>
+					<div className={styles.customAppNameInput}>
+						<Input
+							onChange={(e) => setName(e.target.value)}
+							placeholder={t("customAppNamePlaceholder")}
+							value={name}
+						/>
 					</div>
-				}
-				description={description}
-				label={label}
-			/>
-			<ErrorLine text={action.error} />
-		</>
+					<div className={styles.customPathInput}>
+						<Input
+							onChange={(e) => setPath(e.target.value)}
+							placeholder={t("prefCustomPathPlaceholder")}
+							value={path}
+						/>
+					</div>
+					<Button
+						density="compact"
+						disabled={!held}
+						hierarchy="secondary"
+						onClick={addApp}
+						pending={action.pending}
+					>
+						{t("add")}
+					</Button>
+				</div>
+				<ErrorLine text={action.error} />
+			</div>
+
+			{hiddenList.length > 0 ? (
+				<div className={styles.settingsGroup}>
+					<div className={styles.headerRow}>
+						<Heading level={3}>{t("hiddenHeading")}</Heading>
+						<Button
+							density="compact"
+							disabled={!held}
+							hierarchy="secondary"
+							onClick={restoreAll}
+							pending={action.pending}
+						>
+							{t("restoreAll")}
+						</Button>
+					</div>
+					<Text>{t("hiddenDesc")}</Text>
+					<div className={styles.editorList}>
+						{hiddenList.map((id) => (
+							<div className={styles.editorRow} key={id}>
+								<span className={styles.settingsAppMeta}>
+									<AppIcon src={icons[`editor:${id}`]} />
+									<Strong>{t(EDITOR_LABEL_KEYS[id])}</Strong>
+								</span>
+								<Button
+									density="compact"
+									disabled={!held}
+									hierarchy="secondary"
+									onClick={() => restoreBuiltin(id)}
+									pending={action.pending}
+								>
+									{t("restore")}
+								</Button>
+							</div>
+						))}
+					</div>
+				</div>
+			) : null}
+		</div>
 	);
 }
 
@@ -615,18 +720,20 @@ function OpenInHeaderButton({ session, conversation }: SessionPartProps) {
 	const { t } = useMessages(messages);
 	const [defaultEditor] = usePreference(DefaultEditor);
 	const [customApps] = usePreference(CustomApps);
+	const [hiddenEditors] = usePreference(HiddenEditors);
 	const hold = useHeld(OpenInLauncher, LAUNCHER_PARAMS, LAUNCHER_READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const status = hold.kind === "ready" ? hold.held.data.status : undefined;
 	const action = useAction(held);
 	const popup = usePopup();
 	const modalHref = useModalRouteHref();
-	const manageHref = modalHref(MeModalRoute, ["preferences"]);
+	const manageHref = modalHref(MeModalRoute, ["open-in"]);
 	const location = useConversationLocation(session, conversation);
 	const folder = location.kind === "ready" ? location.chosen?.folder : undefined;
 	const customPaths = customApps.map((app) => app.path);
+	const visible = visibleBuiltins(hiddenEditors);
 	const checks = usePathChecks(held?.plain, customPaths);
-	const icons = useAppIcons(held?.plain, BUILTIN_EDITOR_IDS, customPaths);
+	const icons = useAppIcons(held?.plain, visible, customPaths);
 	const [feedback, setFeedback] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
@@ -644,7 +751,7 @@ function OpenInHeaderButton({ session, conversation }: SessionPartProps) {
 
 	if (!folder || !held) return null;
 
-	const defaultTarget = resolveEditorTarget(defaultEditor, customApps);
+	const defaultTarget = resolveEditorTarget(defaultEditor, customApps, hiddenEditors);
 	const defaultLabel = editorTargetLabel(defaultTarget, customApps, (id) => t(EDITOR_LABEL_KEYS[id]));
 	const defaultIcon =
 		defaultTarget.editor === "custom"
@@ -711,7 +818,7 @@ function OpenInHeaderButton({ session, conversation }: SessionPartProps) {
 							<Menu.Separator />
 							<Menu.Group>
 								<Menu.GroupLabel>{t("editorsGroup")}</Menu.GroupLabel>
-								{BUILTIN_EDITOR_IDS.map((id) => {
+								{visible.map((id) => {
 									const detection = detectionFor(status?.editors, id);
 									const installed = Boolean(detection?.installed);
 									const isDefault = defaultTarget.editor === id && !defaultTarget.customExecutable;
@@ -801,11 +908,13 @@ function OpenInHeaderButton({ session, conversation }: SessionPartProps) {
 function OpenInSideCommands({ session, conversation, open }: SideCommandsProps<undefined>) {
 	const [defaultEditor] = usePreference(DefaultEditor);
 	const [customApps] = usePreference(CustomApps);
+	const [hiddenEditors] = usePreference(HiddenEditors);
 	const hold = useHeld(OpenInLauncher, LAUNCHER_PARAMS, LAUNCHER_READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const action = useAction(held);
 	const location = useConversationLocation(session, conversation);
 	const folder = location.kind === "ready" ? location.chosen?.folder : undefined;
+	const visible = visibleBuiltins(hiddenEditors);
 
 	const launcherFor = useCallback(
 		(editor: EditorId, customExecutable?: string) => {
@@ -831,7 +940,7 @@ function OpenInSideCommands({ session, conversation, open }: SideCommandsProps<u
 		const first = customApps.find((app) => app.path.trim().length > 0);
 		const target: EditorTarget = first
 			? { editor: "custom", customExecutable: first.path }
-			: resolveEditorTarget(defaultEditor, customApps);
+			: resolveEditorTarget(defaultEditor, customApps, hiddenEditors);
 		return () =>
 			action.run(async (ctx) => {
 				await held.plain.openFolder(
@@ -844,17 +953,20 @@ function OpenInSideCommands({ session, conversation, open }: SideCommandsProps<u
 					ctx,
 				);
 			});
-	}, [action, customApps, defaultEditor, folder, held]);
+	}, [action, customApps, defaultEditor, folder, held, hiddenEditors]);
 
 	useCommand(OpenInPaneCommand, () => open());
-	useCommand(OpenInDevinCommand, launcherFor("devin"));
-	useCommand(OpenInDevinNextCommand, launcherFor("devin-next"));
-	useCommand(OpenInVSCodeCommand, launcherFor("vscode"));
-	useCommand(OpenInVSCodeInsidersCommand, launcherFor("vscode-insiders"));
-	useCommand(OpenInCursorCommand, launcherFor("cursor"));
-	useCommand(OpenInZedCommand, launcherFor("zed"));
-	useCommand(OpenInAntigravityCommand, launcherFor("antigravity"));
-	useCommand(OpenInWindsurfCommand, launcherFor("windsurf"));
+	useCommand(OpenInDevinCommand, visible.includes("devin") ? launcherFor("devin") : undefined);
+	useCommand(OpenInDevinNextCommand, visible.includes("devin-next") ? launcherFor("devin-next") : undefined);
+	useCommand(OpenInVSCodeCommand, visible.includes("vscode") ? launcherFor("vscode") : undefined);
+	useCommand(
+		OpenInVSCodeInsidersCommand,
+		visible.includes("vscode-insiders") ? launcherFor("vscode-insiders") : undefined,
+	);
+	useCommand(OpenInCursorCommand, visible.includes("cursor") ? launcherFor("cursor") : undefined);
+	useCommand(OpenInZedCommand, visible.includes("zed") ? launcherFor("zed") : undefined);
+	useCommand(OpenInAntigravityCommand, visible.includes("antigravity") ? launcherFor("antigravity") : undefined);
+	useCommand(OpenInWindsurfCommand, visible.includes("windsurf") ? launcherFor("windsurf") : undefined);
 	useCommand(OpenInCustomCommand, customLauncher());
 
 	return null;
@@ -868,19 +980,21 @@ function OpenInSidePane({ session, conversation }: SidePartProps<undefined>) {
 	const { t } = useMessages(messages);
 	const [selectedValue, setSelectedValue] = usePreference(DefaultEditor);
 	const [customApps] = usePreference(CustomApps);
+	const [hiddenEditors] = usePreference(HiddenEditors);
 	const hold = useHeld(OpenInLauncher, LAUNCHER_PARAMS, LAUNCHER_READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const status = hold.kind === "ready" ? hold.held.data.status : undefined;
 	const action = useAction(held);
 	const modalHref = useModalRouteHref();
-	const manageHref = modalHref(MeModalRoute, ["preferences"]);
+	const manageHref = modalHref(MeModalRoute, ["open-in"]);
+	const visible = visibleBuiltins(hiddenEditors);
 	const checks = usePathChecks(
 		held?.plain,
 		customApps.map((app) => app.path),
 	);
 	const icons = useAppIcons(
 		held?.plain,
-		BUILTIN_EDITOR_IDS,
+		visible,
 		customApps.map((app) => app.path),
 	);
 
@@ -903,7 +1017,7 @@ function OpenInSidePane({ session, conversation }: SidePartProps<undefined>) {
 		});
 	};
 
-	const target = resolveEditorTarget(selectedValue, customApps);
+	const target = resolveEditorTarget(selectedValue, customApps, hiddenEditors);
 	const targetName = editorTargetLabel(target, customApps, (id) => t(EDITOR_LABEL_KEYS[id]));
 	const selectedBuiltin = target.editor === "custom" ? undefined : target.editor;
 	const selectedDetection = selectedBuiltin ? detectionFor(status?.editors, selectedBuiltin) : undefined;
@@ -969,7 +1083,7 @@ function OpenInSidePane({ session, conversation }: SidePartProps<undefined>) {
 				</div>
 
 				<div className={styles.editorList}>
-					{BUILTIN_EDITOR_IDS.map((id) => {
+					{visible.map((id) => {
 						const detection = detectionFor(status?.editors, id);
 						const installed = Boolean(detection?.installed);
 						const path = detection?.appPath ?? detection?.cliPath ?? "";

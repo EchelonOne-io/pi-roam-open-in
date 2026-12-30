@@ -213,6 +213,26 @@
 	background: var(--surface-subtle, rgba(127, 127, 127, 0.12));
 }
 
+.settingsRoot {
+	display: flex;
+	flex-direction: column;
+	gap: 20px;
+	padding-bottom: 24px;
+}
+
+.settingsGroup {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.settingsAppMeta {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
 .customAppName {
 	display: inline-flex;
 	align-items: center;

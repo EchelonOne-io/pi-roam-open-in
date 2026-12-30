@@ -97,6 +97,13 @@ export const CustomApps = openInPlugin.preference<CustomApp[]>("custom-apps", {
 	default: [],
 });
 
+/** User preference: built-in editors hidden from the menu, side pane, picker, settings, and commands. */
+export const HiddenEditors = openInPlugin.preference<EditorId[]>("hidden-editors", {
+	version: 1,
+	schema: arr(EditorIdSchema),
+	default: [],
+});
+
 /** Server-side launcher for desktop code editors, admitted to signed-in people. */
 export const OpenInLauncher = openInPlugin.remote("launcher", {
 	version: 1,

@@ -42,13 +42,60 @@ export interface EditorTarget {
 	readonly customExecutable?: string;
 }
 
+/** The built-in editors visible when `hidden` are removed, in the standard UI order. */
+export function visibleBuiltins(hidden: readonly EditorId[]): BuiltinEditorId[] {
+	const hiddenSet = new Set<string>(hidden);
+	return BUILTIN_EDITOR_IDS.filter((id) => !hiddenSet.has(id));
+}
+
+/** Whether a DefaultEditor value names a built-in editor that is hidden. */
+export function isHiddenBuiltin(value: string, hidden: readonly EditorId[]): boolean {
+	const trimmed = value.trim();
+	return isBuiltinEditorId(trimmed) && hidden.includes(trimmed);
+}
+
+/**
+ * Picks a launch target when the current default is removed: the first visible installed built-in (preferring
+ * Devin when visible), else the first visible custom app, else Devin.
+ */
+export function pickFallbackTarget(
+	hidden: readonly EditorId[],
+	customApps: readonly CustomApp[],
+	installed: (id: BuiltinEditorId) => boolean = () => true,
+): EditorTarget {
+	const visible = visibleBuiltins(hidden);
+	if (visible.includes("devin") && installed("devin")) return { editor: "devin" };
+	const installedVisible = visible.find((id) => installed(id));
+	if (installedVisible) return { editor: installedVisible };
+	const firstCustom = customApps.find((app) => app.path.trim().length > 0);
+	if (firstCustom) return { editor: "custom", customExecutable: firstCustom.path };
+	return { editor: "devin" };
+}
+
+/** The DefaultEditor preference value for `pickFallbackTarget`. */
+export function pickFallbackDefault(
+	hidden: readonly EditorId[],
+	customApps: readonly CustomApp[],
+	installed: (id: BuiltinEditorId) => boolean = () => true,
+): string {
+	const target = pickFallbackTarget(hidden, customApps, installed);
+	return target.editor === "custom" && target.customExecutable ? target.customExecutable : target.editor;
+}
+
 /**
  * Resolves a DefaultEditor preference value to a launch target. The value is a built-in editor id, a custom app
- * path, `custom:<path>`, or `custom` (the first configured custom app).
+ * path, `custom:<path>`, or `custom` (the first configured custom app). A hidden built-in resolves to the fallback.
  */
-export function resolveEditorTarget(value: string, customApps: readonly CustomApp[]): EditorTarget {
+export function resolveEditorTarget(
+	value: string,
+	customApps: readonly CustomApp[],
+	hidden: readonly EditorId[] = [],
+): EditorTarget {
 	const trimmed = value.trim();
-	if (isBuiltinEditorId(trimmed)) return { editor: trimmed };
+	if (isBuiltinEditorId(trimmed)) {
+		if (!hidden.includes(trimmed)) return { editor: trimmed };
+		return pickFallbackTarget(hidden, customApps);
+	}
 	if (trimmed.startsWith("custom:")) {
 		const path = trimmed.slice("custom:".length).trim();
 		return path.length > 0 ? { editor: "custom", customExecutable: path } : firstCustomTarget(customApps);

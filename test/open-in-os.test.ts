@@ -3,7 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
+import { checkValue } from "@earendil-works/pi-roam/v1";
 import { clearIconCache, findIconFile, iconDataUrlForPath, resolveAppBundle } from "../app-icons.ts";
+import { HiddenEditors } from "../contract.ts";
 import {
 	buildLaunchCommand,
 	checkPath,
@@ -18,7 +20,11 @@ import {
 	customAppDisplayName,
 	customAppLabel,
 	isBuiltinEditorId,
+	isHiddenBuiltin,
+	pickFallbackDefault,
+	pickFallbackTarget,
 	resolveEditorTarget,
+	visibleBuiltins,
 } from "../targets.ts";
 
 function touch(file: string): void {
@@ -407,6 +413,51 @@ describe("editor target helpers", () => {
 			editor: "custom",
 			customExecutable: "/Applications/Removed.app",
 		});
+	});
+
+	it("filters hidden built-ins and picks fallback defaults", () => {
+		const apps = [{ name: "", path: "/Applications/OpenCode.app" }];
+		assert.deepEqual(visibleBuiltins([]), [...BUILTIN_EDITOR_IDS]);
+		assert.deepEqual(
+			visibleBuiltins(["devin", "zed"]),
+			BUILTIN_EDITOR_IDS.filter((id) => id !== "devin" && id !== "zed"),
+		);
+		assert.equal(isHiddenBuiltin("devin", ["devin"]), true);
+		assert.equal(isHiddenBuiltin("vscode", ["devin"]), false);
+		assert.equal(isHiddenBuiltin("/Applications/OpenCode.app", ["devin"]), false);
+
+		assert.equal(pickFallbackDefault([], apps), "devin");
+		assert.equal(pickFallbackDefault(["devin"], apps), "devin-next");
+		assert.equal(
+			pickFallbackDefault(["devin"], apps, (id) => id === "cursor"),
+			"cursor",
+		);
+		assert.equal(
+			pickFallbackDefault(["devin"], apps, () => false),
+			"/Applications/OpenCode.app",
+		);
+		assert.equal(
+			pickFallbackDefault(["devin"], [], () => false),
+			"devin",
+		);
+		assert.deepEqual(
+			pickFallbackTarget(["devin"], apps, (id) => id === "zed"),
+			{ editor: "zed" },
+		);
+
+		assert.deepEqual(resolveEditorTarget("devin", apps, ["devin"]), { editor: "devin-next" });
+		assert.deepEqual(resolveEditorTarget("cursor", apps, ["devin"]), { editor: "cursor" });
+		assert.deepEqual(resolveEditorTarget("devin", apps, BUILTIN_EDITOR_IDS), {
+			editor: "custom",
+			customExecutable: "/Applications/OpenCode.app",
+		});
+	});
+
+	it("validates the HiddenEditors preference schema", () => {
+		assert.equal(checkValue(HiddenEditors.schema, []), undefined);
+		assert.equal(checkValue(HiddenEditors.schema, ["devin", "cursor"]), undefined);
+		assert.notEqual(checkValue(HiddenEditors.schema, ["nope"]), undefined);
+		assert.notEqual(checkValue(HiddenEditors.schema, "devin"), undefined);
 	});
 });
 

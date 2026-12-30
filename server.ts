@@ -16,7 +16,7 @@ import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
 import { nearestDefaults } from "@earendil-works/pi-roam/v1/server/sessions";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { iconDataUrlForPath } from "./app-icons.ts";
-import { CustomApps, DefaultEditor, type EditorId, OpenInLauncher } from "./contract.ts";
+import { CustomApps, DefaultEditor, type EditorId, HiddenEditors, OpenInLauncher } from "./contract.ts";
 import {
 	buildLaunchCommand,
 	checkPath,
@@ -112,7 +112,7 @@ async function openFolderTarget(input: {
 }
 
 export default defineFacet((host, self) => {
-	self.contribute(Preferences, [DefaultEditor, CustomApps]);
+	self.contribute(Preferences, [DefaultEditor, CustomApps, HiddenEditors]);
 
 	host.serve(
 		OpenInLauncher,
