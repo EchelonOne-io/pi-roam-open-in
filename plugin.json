@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "brandon.open-in",
+	"version": "0.1.0",
+	"title": "Open In",
+	"description": "Open a project's or session's folder in Devin Desktop, VS Code, Cursor, Zed, Antigravity, Windsurf, or a custom editor."
+}

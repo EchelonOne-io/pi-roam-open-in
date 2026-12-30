@@ -1,0 +1,279 @@
+.pane {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-4, 16px);
+	padding: var(--space-4, 16px);
+	height: 100%;
+	overflow-y: auto;
+	box-sizing: border-box;
+}
+
+.headerRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2, 8px);
+	flex-wrap: wrap;
+}
+
+.folderBox {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2, 8px);
+	padding: var(--space-2, 8px) var(--space-3, 12px);
+	border-radius: var(--radius-md, 8px);
+	background: var(--surface-subtle, rgba(127, 127, 127, 0.08));
+	font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+	font-size: 0.8125rem;
+	word-break: break-all;
+}
+
+.card {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-3, 12px);
+	padding: var(--space-3, 12px);
+	border-radius: var(--radius-md, 8px);
+	border: 1px solid var(--border-subtle, rgba(127, 127, 127, 0.2));
+	background: var(--surface-card, transparent);
+}
+
+.cardHead {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2, 8px);
+	flex-wrap: wrap;
+}
+
+.badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 0.75rem;
+	font-weight: 500;
+	white-space: nowrap;
+}
+
+.badgeInstalled {
+	background: rgba(34, 197, 94, 0.14);
+	color: var(--text-positive, #15803d);
+}
+
+.badgeMissing {
+	background: rgba(127, 127, 127, 0.14);
+	color: var(--text-muted, inherit);
+}
+
+.buttonRow {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2, 8px);
+	flex-wrap: wrap;
+}
+
+.editorList {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2, 8px);
+}
+
+.editorRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2, 8px);
+	padding: var(--space-2, 8px) var(--space-3, 12px);
+	border-radius: var(--radius-md, 8px);
+	border: 1px solid var(--border-subtle, rgba(127, 127, 127, 0.18));
+	flex-wrap: wrap;
+}
+
+.editorMeta {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2, 8px);
+	min-width: 0;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+}
+
+.editorPath {
+	font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+	font-size: 0.72rem;
+	opacity: 0.7;
+	word-break: break-all;
+}
+
+.customPathRow {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2, 8px);
+	flex-wrap: wrap;
+}
+
+.customPathInput {
+	flex: 1 1 220px;
+	min-width: 180px;
+}
+
+.statusNotice {
+	font-size: 0.8125rem;
+	color: var(--text-positive, #15803d);
+}
+
+.headerButtonWrap {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.headerError {
+	font-size: 0.75rem;
+	color: var(--text-negative, #b91c1c);
+	max-width: 260px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.menuHint {
+	margin-left: 8px;
+	font-size: 0.75rem;
+	opacity: 0.65;
+}
+
+.menu {
+	min-inline-size: 240px;
+	max-inline-size: 320px;
+}
+
+.menuFolder {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 6px 8px 4px;
+	min-width: 0;
+}
+
+.menuFolderLabel {
+	font-size: 0.7rem;
+	opacity: 0.65;
+}
+
+.menuFolderPath {
+	font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+	font-size: 0.72rem;
+	opacity: 0.85;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.menuItem {
+	min-height: 30px;
+}
+
+.menuBadge {
+	display: inline-flex;
+	align-items: center;
+	padding: 1px 6px;
+	border-radius: 999px;
+	font-size: 0.68rem;
+	background: var(--semantic-color-background-fill-secondary, rgba(127, 127, 127, 0.14));
+	color: var(--semantic-color-text-secondary, inherit);
+	white-space: nowrap;
+}
+
+.appIcon {
+	display: block;
+	width: 16px;
+	height: 16px;
+	border-radius: 3px;
+	object-fit: contain;
+}
+
+.chevronTrigger {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 3px;
+	border: none;
+	background: transparent;
+	color: inherit;
+	cursor: pointer;
+	border-radius: var(--radius-sm, 4px);
+	line-height: 1;
+}
+
+.chevronTrigger:hover,
+.chevronTrigger:focus-visible {
+	background: var(--surface-subtle, rgba(127, 127, 127, 0.12));
+}
+
+.customAppName {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.customAppsControl {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2, 8px);
+	min-width: 260px;
+	flex: 1 1 320px;
+}
+
+.customAppList {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2, 8px);
+}
+
+.customAppRow {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--space-2, 8px);
+	padding: var(--space-2, 8px) var(--space-3, 12px);
+	border-radius: var(--radius-md, 8px);
+	border: 1px solid var(--border-subtle, rgba(127, 127, 127, 0.18));
+	flex-wrap: wrap;
+}
+
+.customAppMeta {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.customAppActions {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2, 8px);
+	flex-wrap: wrap;
+}
+
+.customAppAddRow {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2, 8px);
+	flex-wrap: wrap;
+}
+
+.customAppNameInput {
+	flex: 0 1 140px;
+	min-width: 110px;
+}
+
+.prefInputControl {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2, 8px);
+	min-width: 240px;
+}
